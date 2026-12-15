@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+*.egg-info/
+
+# Data store & runtime logs (large Parquet datasets & local cache)
+data_store/
+logs/
+*.tmp
+*.duckdb.wal
+
+# macOS
+.DS_Store

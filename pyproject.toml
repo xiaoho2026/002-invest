@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stock-sd"
+version = "0.1.0"
+description = "A-share supply-demand sparse factor & Bayesian decision support system"
+requires-python = ">=3.11"
+dependencies = [
+    "akshare>=1.20.0",
+    "baostock>=0.9.4",
+    "duckdb>=1.1.0",
+    "numpy>=2.0.0",
+    "openpyxl>=3.1.0",
+    "pandas>=2.2.0",
+    "pyarrow>=16.0.0",
+    "pytdx>=1.72",
+    "pyyaml>=6.0",
+    "requests>=2.31.0",
+]
+
+[project.scripts]
+stock-sd = "stock_sd.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["stock_sd*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

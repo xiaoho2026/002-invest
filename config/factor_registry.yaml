@@ -1,0 +1,462 @@
+# 四层正交稀疏因子注册表 (FactorEngineOp - 物理正交 + 双赛道并存)
+#
+# 设计原则：
+# 1. 宏观与股债大周期、市场水位、行业景气估值、微观筹码供需与资金四层物理正交；
+# 2. 温和/中长期主赛道 (gentle_mid_long) 与 短期资金辅赛道 (short_capital) 并存；
+# 3. 同一策略组合的 2~4 个条件严禁在同一高相关簇 (corr_cluster) 内重复选取共线因子。
+
+orthogonality:
+  spearman_prune_threshold: 0.70
+
+factors:
+  # =========================================================================
+  # 第 1 层：宏观与股债大周期背景 (Macro & Liquidity Backdrop)
+  # 严格按官方实际发布日做 PIT 对齐，零未来穿越
+  # =========================================================================
+  m1_m2_spread:
+    layer: macro
+    table: macro_regime_daily
+    track: gentle_mid_long
+    corr_cluster: macro_liquidity
+    direction: higher_better
+    description: "M1同比 - M2同比剪刀差（衡量实体活钱与股市流动性充裕度）"
+
+  m1_m2_chg_3m:
+    layer: macro
+    table: macro_regime_daily
+    track: gentle_mid_long
+    corr_cluster: macro_liquidity_delta
+    direction: higher_better
+    description: "M1-M2 剪刀差近 3 个月边际改善幅度（流动性拐点）"
+
+  pmi_mfg:
+    layer: macro
+    table: macro_regime_daily
+    track: gentle_mid_long
+    corr_cluster: macro_growth
+    direction: range_or_higher
+    description: "中国制造业 PMI（荣枯线 50 位置，刻画经济景气度）"
+
+  ppi_cpi_spread:
+    layer: macro
+    table: macro_regime_daily
+    track: gentle_mid_long
+    corr_cluster: macro_inflation
+    direction: regime_context
+    description: "PPI同比 - CPI同比剪刀差（利润向上游周期 vs 下游制造消费倾斜）"
+
+  cn10y_yield:
+    layer: macro
+    table: macro_regime_daily
+    track: shared
+    corr_cluster: macro_cn_rate_erp_cluster
+    direction: lower_better
+    description: "中国 10 年期国债收益率（国内无风险利率锚，实测与LPR/存准率/ERP高度共线，同簇互斥）"
+
+  cn_policy_rate_1y:
+    layer: macro
+    table: macro_regime_daily
+    track: gentle_mid_long
+    corr_cluster: macro_cn_rate_erp_cluster
+    direction: lower_better
+    description: "中国央行 1 年期 LPR / 短期贷款基准利率（实测与cn_rrr_large rho=0.94，同簇互斥）"
+
+  cn_rrr_large:
+    layer: macro
+    table: macro_regime_daily
+    track: gentle_mid_long
+    corr_cluster: macro_cn_rate_erp_cluster
+    direction: lower_better
+    description: "中国央行大型金融机构存款准备金率（实测与cn_policy_rate_1y/ERP高度共线，同簇互斥）"
+
+  us10y_yield:
+    layer: macro
+    table: macro_regime_daily
+    track: shared
+    corr_cluster: macro_us_rate_spread_cluster
+    direction: lower_better
+    description: "美国 10 年期国债收益率（T+1滞后防跨时区穿越，实测与us2y/中美利差 |rho|=0.94~0.96，同簇互斥）"
+
+  us2y_yield:
+    layer: macro
+    table: macro_regime_daily
+    track: shared
+    corr_cluster: macro_us_rate_spread_cluster
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "美国 2 年期国债收益率（市场实时定价的美联储联邦基金利率周期预期，同簇互斥）"
+
+  cn_us_10y_spread:
+    layer: macro
+    table: macro_regime_daily
+    track: gentle_mid_long
+    corr_cluster: macro_us_rate_spread_cluster
+    direction: higher_better
+    description: "中美 10 年期国债利差（实测与us10y_yield rho=-0.96，同簇互斥）"
+
+  usd_cny_chg_20d:
+    layer: macro
+    table: macro_regime_daily
+    track: shared
+    corr_cluster: macro_fx_delta
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "美元兑人民币官方中间价 20 日涨跌幅（负值=人民币升值利好A股外资回流，实测高度正交）"
+
+  us_cpi_yoy:
+    layer: macro
+    table: macro_regime_daily
+    track: gentle_mid_long
+    corr_cluster: macro_us_inflation
+    direction: lower_better
+    description: "美国 CPI 同比（严格按实际发布日+1天对齐，实测高度正交）"
+
+  equity_risk_premium:
+    layer: macro
+    table: macro_regime_daily
+    track: gentle_mid_long
+    corr_cluster: macro_cn_rate_erp_cluster
+    direction: higher_better
+    tier: CORE_BEDROCK
+    description: "全A股债性价比 ERP = 100/中位PE - CN10Y（实测与中国利率/存准率 |rho|=0.82~0.88，同簇互斥）"
+
+  all_a_profit_cycle_yoy:
+    layer: macro
+    table: macro_regime_daily
+    track: gentle_mid_long
+    corr_cluster: macro_earnings_cycle
+    direction: higher_better
+    description: "全A最新已披露季报利润同比增速中位数（本地内生PIT宏观企业盈利周期）"
+
+  credit_bond_mom_60d:
+    layer: macro
+    table: macro_regime_daily
+    track: shared
+    corr_cluster: macro_rates_cn
+    direction: higher_better
+    tier: CORE_BEDROCK
+    description: "深信用债指数 60 日动量（正值对应国内无风险利率下行/流动性宽松）"
+
+  # =========================================================================
+  # 第 2 层：市场资金水位与风格 (Market Regime & Style)
+  # =========================================================================
+  mkt_vol_ratio_60:
+    layer: market_regime
+    table: market_regime_daily
+    track: shared
+    corr_cluster: mkt_turnover
+    direction: higher_better
+    description: "全A总成交额 / 60日均额（中周期资金水位）"
+
+  mkt_amt_ratio_5_20:
+    layer: market_regime
+    table: market_regime_daily
+    track: short_capital
+    corr_cluster: mkt_turnover_delta
+    direction: higher_better
+    tier: CORE_BEDROCK
+    description: "全A 5日均额 / 20日均额（短周期增量资金进出脉冲）"
+
+  mkt_above_ma20_pct:
+    layer: market_regime
+    table: market_regime_daily
+    track: shared
+    corr_cluster: mkt_breadth
+    direction: higher_better
+    tier: CORE_BEDROCK
+    description: "全市场站上 MA20 活跃股占比（赚钱效应广度）"
+
+  prev_lu_next_ret_ma3:
+    layer: market_regime
+    table: market_regime_daily
+    track: short_capital
+    corr_cluster: mkt_relay_temp
+    direction: higher_better
+    description: "近3日均值：昨日非ST涨停股次日平均溢价率（短线接力温度）"
+
+  failed_lu_rate_ma5:
+    layer: market_regime
+    table: market_regime_daily
+    track: short_capital
+    corr_cluster: mkt_sell_pressure
+    direction: lower_better
+    description: "近5日平均炸板率（高位抛压与接力失败烈度）"
+
+  bse_siphon_zscore:
+    layer: market_regime
+    table: market_regime_daily
+    track: short_capital
+    corr_cluster: mkt_siphon
+    direction: range_or_lower
+    description: "北交所成交占比 60 日 Z-score（投机情绪极值与主线抽血预警）"
+
+  size_style_spread_20d:
+    layer: market_regime
+    table: market_regime_daily
+    track: shared
+    corr_cluster: mkt_style_size
+    direction: regime_context
+    tier: CORE_BEDROCK
+    description: "中证1000 20日涨幅 - 沪深300 20日涨幅（小盘成长 vs 大盘蓝筹风格）"
+
+  # =========================================================================
+  # 第 3 层：产业景气、基本面质量与估值位置 (Sector Cycle & Valuation Anchor)
+  # =========================================================================
+  ind_profit_yoy_med:
+    layer: sector_fundamental
+    table: stock_factors
+    track: gentle_mid_long
+    corr_cluster: ind_fundamental
+    direction: higher_better
+    tier: CORE_BEDROCK
+    description: "所属 PIT 行业最新已公告季报利润增速中位数（产业景气度）"
+
+  ind_rank_pct_20d:
+    layer: sector_fundamental
+    table: stock_factors
+    track: gentle_mid_long
+    corr_cluster: ind_momentum_mid
+    direction: higher_better
+    description: "所属 PIT 行业 20 日强弱在全行业中的分位排名（中周期主线）"
+
+  ind_rank_pct_5d:
+    layer: sector_fundamental
+    table: stock_factors
+    track: short_capital
+    corr_cluster: ind_momentum_short
+    direction: higher_better
+    description: "所属 PIT 行业 5 日强弱分位排名（短周期资金主线）"
+
+  ind_amt_ratio_3_20:
+    layer: sector_fundamental
+    table: stock_factors
+    track: short_capital
+    corr_cluster: ind_capital_inflow
+    direction: higher_better
+    tier: CORE_BEDROCK
+    description: "所属 PIT 行业 3 日成交额 / 20 日均额（板块增量资金涌入倍数）"
+
+  profit_yoy_pit:
+    layer: sector_fundamental
+    table: stock_factors
+    track: gentle_mid_long
+    corr_cluster: stock_growth
+    direction: higher_better
+    tier: CORE_BEDROCK
+    description: "个股 PIT 最新已公告净利同比增速（预告/快报/季报严按 pub_date <= t）"
+
+  roe_pit:
+    layer: sector_fundamental
+    table: stock_factors
+    track: gentle_mid_long
+    corr_cluster: stock_quality
+    direction: higher_better
+    description: "个股 PIT 最新已公告净资产收益率 ROE（盈利质量与排雷）"
+
+  pb_pct_3y:
+    layer: sector_fundamental
+    table: stock_factors
+    track: gentle_mid_long
+    corr_cluster: stock_valuation
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "个股 PIT PB_MRQ 在自身近 3 年滚动窗口中的历史分位（0~1，越低估值安全边际越高）"
+
+  recent_catalyst_30d:
+    layer: sector_fundamental
+    table: stock_factors
+    track: short_capital
+    corr_cluster: stock_catalyst
+    direction: higher_better
+    description: "近 30 日内最新公告业绩预告/快报中枢增速（无公告为 0，捕捉财报季催化）"
+
+  # =========================================================================
+  # 第 4 层：微观筹码供给与资金需求 (Micro Supply-Demand & Capital Flows)
+  # =========================================================================
+  trapped_chip_ratio_60d:
+    layer: micro_supply
+    table: stock_factors
+    track: shared
+    corr_cluster: supply_position_cluster
+    direction: lower_better
+    description: "近 60 日上方套牢筹码换手加权占比（越接近 0 上方解套抛压越轻）"
+
+  dist_high_60d:
+    layer: micro_supply
+    table: stock_factors
+    track: shared
+    corr_cluster: supply_position_cluster
+    direction: higher_better
+    description: "(Close - High_60d) / High_60d，距 60 日前高距离（实测与trapped_chip_ratio_60d |rho|=0.74，同簇互斥）"
+
+  atr_contraction_10_60:
+    layer: micro_supply
+    table: stock_factors
+    track: gentle_mid_long
+    corr_cluster: supply_contraction_mid
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "ATR_10 / ATR_60，中周期波动率收敛均衡态"
+
+  turn_shrink_3_15:
+    layer: micro_supply
+    table: stock_factors
+    track: short_capital
+    corr_cluster: volume_expansion_cluster
+    direction: lower_better
+    description: "MA3(turn) / MA15(turn)，短周期缩量洗盘/回踩惜售比（实测与vol_accel_3_20 rho=0.93，同簇互斥）"
+
+  ma_struct_20_60:
+    layer: micro_supply
+    table: stock_factors
+    track: gentle_mid_long
+    corr_cluster: trend_mid_struct
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "(MA20 - MA60) / ATR20，中期均线结构位置（在起涨池中偏低代表刚脱离底部、防高位乖离）"
+
+  vwap_dev_20d:
+    layer: micro_supply
+    table: stock_factors
+    track: shared
+    corr_cluster: supply_position_cluster
+    direction: range
+    description: "股价相对近 20 日真实成交均价偏离度（实测与trapped_chip_ratio_60d |rho|=0.74，同簇互斥）"
+
+  ret_5d_atr:
+    layer: micro_supply
+    table: stock_factors
+    track: shared
+    corr_cluster: short_momentum_flow
+    direction: range_or_lower
+    tier: GUARD_ONLY
+    description: "近 5 日涨幅 / ATR_20（跨 10%/20% 板块校准的防短期追高鱼尾守卫尺）"
+
+  vol_accel_3_20:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: volume_expansion_cluster
+    direction: higher_better
+    description: "MA3(amount) / MA20(amount)，3日连续资金流入加速度"
+
+  vol_ratio_20d:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: volume_expansion_cluster
+    direction: higher_better
+    description: "当日成交额 / 20日均额（单日点火放量 / 高位天量异常退出信号，实测与vol_accel_3_20 rho=0.84，同簇互斥）"
+
+  money_flow_persist_5d:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: short_momentum_flow
+    direction: higher_better
+    description: "近5日成交额加权 CLV=(2C-H-L)/(H-L) 持续净主动买力纯度 [-1, 1]"
+
+  up_down_vol_ratio_10d:
+    layer: micro_demand
+    table: stock_factors
+    track: gentle_mid_long
+    corr_cluster: demand_up_down_ratio
+    direction: higher_better
+    description: "近10日 log(阳线均额 / 阴线均额)（A股温和吸筹核心：涨放量跌缩量）"
+
+  price_impact_eff_3d:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: demand_efficiency
+    direction: higher_better
+    tier: CORE_BEDROCK
+    description: "3日单位换手推升效率 ret_3d / (sum_turn_3d + 0.5)（卖盘挂单稀薄度 / Kyle's Lambda）"
+
+  bar_close_pos:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: bar_intraday
+    direction: higher_better
+    description: "日内收盘承接纯度 (C - L) / (H - L + eps)"
+
+  upper_shadow_pressure:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: sell_wall_pressure
+    direction: lower_better
+    tier: GUARD_ONLY
+    description: "放量上影线抛压 (H - max(O,C))/(H-L+eps) * vol_ratio_20d（上方卖墙检测与见顶退出守卫）"
+
+  rps_20d:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: relative_strength
+    direction: higher_better
+    description: "个股 20 日涨幅在全市场可交易股中的横截面排名分位 (0~1)"
+
+  stock_vs_ind_5d:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: sector_leader
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "个股 5 日涨幅 - 所属 PIT 行业 5 日涨幅（起涨池内偏低代表未透支板块内短线超额涨幅）"
+
+  circ_mcap_log:
+    layer: micro_supply
+    table: stock_factors
+    track: shared
+    corr_cluster: size_weight
+    direction: higher_better
+    tier: CORE_BEDROCK
+    description: "log10(流通市值/亿元)（20亿+流动池内的机构容量与稳健度）"
+
+  turn_level_5d:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: liquidity_activity
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "近 5 日日均换手率(%)（在>=0.8%健康流动性前提下，越低代表分歧度与交易拥挤度越低）"
+
+  ivol_20d:
+    layer: micro_supply
+    table: stock_factors
+    track: shared
+    corr_cluster: idio_volatility
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "20日特质波动率（相对沪深300残差收益标准差，行为金融去彩票博弈核心因子）"
+
+  pos_250d:
+    layer: micro_supply
+    table: stock_factors
+    track: shared
+    corr_cluster: long_cycle_position
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "250日大周期区间位置 (Close-Low250)/(High250-Low250)（长期赔率与上方长期套牢约束）"
+
+  vol_price_corr_20d:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: vol_price_synergy
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "20日涨跌幅与对数换手率相关性（低相关代表温和推进而非情绪爆量追高）"
+
+  turn_cv_20d:
+    layer: micro_demand
+    table: stock_factors
+    track: shared
+    corr_cluster: turnover_stability
+    direction: lower_better
+    tier: CORE_BEDROCK
+    description: "20日换手率变异系数 std/mean（衡量资金活跃度平稳性，过滤突发脉冲一日游）"

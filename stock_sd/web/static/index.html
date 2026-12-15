@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stock SD · 交易工作台</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <div class="brand-title">Stock SD</div>
+        <div class="brand-sub" id="watermarkText">加载中...</div>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <div class="search-wrap">
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input
+            id="stockSearchInput"
+            type="text"
+            autocomplete="off"
+            placeholder="搜代码或简称（如 茅台 / 600519，按 /）"
+          />
+          <button id="stockSearchBtn" class="btn btn-ghost btn-xs">查看</button>
+        </div>
+        <div id="searchDropdown" class="search-dropdown hidden"></div>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="oneClickRefreshBtn" class="btn btn-primary btn-sm">更新数据</button>
+      <button id="quickTradeTopBtn" class="btn btn-ghost btn-sm">+ 手动录入</button>
+      <button id="themeToggleBtn" class="btn btn-icon" title="切换深浅色">☀</button>
+    </div>
+  </header>
+
+  <!-- GLOBAL BACKGROUND JOB BAR -->
+  <div id="globalJobBar" class="job-banner hidden">
+    <div class="job-banner-inner">
+      <div class="job-banner-left">
+        <span class="spinner" id="jobBannerSpinner"></span>
+        <span class="job-banner-title" id="jobBannerTitle">更新中...</span>
+        <span class="job-banner-step muted" id="jobBannerStep"></span>
+      </div>
+      <div class="job-banner-right">
+        <button id="jobLogToggleBtn" class="btn btn-ghost btn-xs">日志</button>
+        <button id="jobBannerDismissBtn" class="btn btn-ghost btn-xs hidden">收起</button>
+      </div>
+    </div>
+    <pre id="jobBannerLog" class="job-banner-log hidden"></pre>
+  </div>
+
+  <!-- 4-TAB NAVIGATION -->
+  <nav class="tabbar" id="tabBar">
+    <button class="tab active" data-tab="today">
+      今日操作 <span class="tab-pill" id="pillToday">-</span>
+    </button>
+    <button class="tab" data-tab="holdings">
+      1. 持仓池 <span class="tab-pill" id="pillHoldings">0</span>
+    </button>
+    <button class="tab" data-tab="pools">
+      2. 选股池 <span class="tab-pill" id="pillPools">0</span>
+    </button>
+    <button class="tab" data-tab="tools">
+      3. 绩效与工具
+    </button>
+  </nav>
+
+  <main class="container">
+    <!-- ================================================================ -->
+    <!-- TAB 1: TODAY OPERATIONS                                          -->
+    <!-- ================================================================ -->
+    <section id="tab-today" class="tab-panel active">
+      <div id="freshnessAlert" class="alert-bar hidden"></div>
+
+      <!-- Compact 4-Cell System Status & Sizing Bar -->
+      <div class="status-strip-card" id="systemStatusBox">
+        <div class="empty" style="padding:10px">加载状态中...</div>
+      </div>
+
+      <!-- Quick Action Bar -->
+      <div class="action-toolbar">
+        <div class="toolbar-left" id="todaySummaryLine"></div>
+        <div class="toolbar-right">
+          <button class="btn btn-primary btn-sm" onclick="openTradeModal({action:'BUY'})">+ 记买入</button>
+          <button class="btn btn-ghost btn-sm" onclick="openTradeModal({action:'READY'})">+ 加待买</button>
+          <button class="btn btn-ghost btn-sm" onclick="copyMorningPlan()">复制清单</button>
+        </div>
+      </div>
+
+      <!-- SELL SECTION (compact when empty) -->
+      <div class="section-block" id="sellSectionBlock">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h3>待卖出</h3>
+            <span class="section-hint" id="sellSectionHint"></span>
+          </div>
+        </div>
+        <div id="todaySellBox"></div>
+      </div>
+
+      <!-- READY BUY SECTION -->
+      <div class="section-block">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h3>待买清单</h3>
+            <span class="section-hint" id="buySectionHint"></span>
+          </div>
+          <div class="section-actions">
+            <label class="toggle-chip">
+              <input type="checkbox" id="onlyEligibleBuyChk" />
+              <span>仅看可买</span>
+            </label>
+            <button class="btn btn-ghost btn-xs" onclick="exportPoolsExcel('all')">导出 Excel</button>
+            <button class="btn btn-ghost btn-xs" onclick="openTradeModal({action:'READY'})">+ 手动加待买</button>
+          </div>
+        </div>
+        <div id="todayBuyBox"></div>
+      </div>
+
+      <!-- CURRENT HOLDINGS SECTION -->
+      <div class="section-block">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h3>当前持仓</h3>
+            <span class="section-hint" id="holdSectionHint"></span>
+          </div>
+          <button class="btn btn-ghost btn-xs" onclick="switchMainTab('holdings')">全部持仓与交割 →</button>
+        </div>
+        <div id="todayHoldBox"></div>
+      </div>
+
+      <!-- WATCH PREVIEW -->
+      <div class="card card-subtle">
+        <div class="card-header" style="margin-bottom:8px">
+          <h3 style="font-size:14px">观察池速览</h3>
+          <button class="btn btn-ghost btn-xs" onclick="openPoolsSubtab('pools-watch')">全部观察池 →</button>
+        </div>
+        <div id="todayWatchPreviewBox"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 2: 1. 持仓池                                                 -->
+    <!-- ================================================================ -->
+    <section id="tab-holdings" class="tab-panel">
+      <div class="kpi-grid kpi-compact" id="holdingsSummaryKpis"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>1. 持仓池</h3>
+          <div class="filters">
+            <button class="btn btn-ghost btn-sm" onclick="openProfileModal()">资金基准</button>
+            <button class="btn btn-primary btn-sm" onclick="openTradeModal({action:'BUY'})">+ 记买入</button>
+          </div>
+        </div>
+        <div class="table-wrap" id="holdingsActiveBox"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>已平仓交割单</h3>
+          <input id="tradesFilterInput" class="input-sm" type="text" placeholder="筛选代码 / 名称 / 原因..." />
+        </div>
+        <div class="table-wrap" id="holdingsTradesBox"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 3: 2. 选股池                                                 -->
+    <!-- ================================================================ -->
+    <section id="tab-pools" class="tab-panel">
+      <div class="subbar" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div class="subtabs">
+          <button class="subtab active" data-sub="pools-ready">待买池 <span class="sub-cnt" id="cntReadySub">0</span></button>
+          <button class="subtab" data-sub="pools-watch">观察池 <span class="sub-cnt" id="cntWatchSub">0</span></button>
+          <button class="subtab" data-sub="pools-audit">历史统计</button>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="exportPoolsExcel('all')">导出 Excel（待买+观察）</button>
+      </div>
+
+      <div id="pools-ready" class="subpanel active">
+        <div class="card">
+          <div class="card-header">
+            <h3>待买池</h3>
+            <div class="filters">
+              <button class="btn btn-ghost btn-sm" onclick="exportPoolsExcel('ready')">导出待买 Excel</button>
+              <button class="btn btn-primary btn-sm" onclick="openTradeModal({action:'READY'})">+ 手动加待买</button>
+            </div>
+          </div>
+          <div class="table-wrap" id="readyActiveBox"></div>
+        </div>
+      </div>
+
+      <div id="pools-watch" class="subpanel">
+        <div class="card">
+          <div class="card-header">
+            <h3>观察池</h3>
+            <button class="btn btn-ghost btn-sm" onclick="exportPoolsExcel('watch')">导出观察 Excel</button>
+          </div>
+          <div class="table-wrap" id="watchActiveBox"></div>
+        </div>
+      </div>
+
+      <div id="pools-audit" class="subpanel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><h3>待买池历史统计</h3></div>
+            <div class="table-wrap" id="readySummaryBox"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h3>观察池历史统计</h3></div>
+            <div class="table-wrap" id="watchSummaryBox"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h3>历史记录</h3>
+            <div class="filters">
+              <select id="auditPoolTypeSelect" class="input-sm">
+                <option value="READY">待买池</option>
+                <option value="WATCH">观察池</option>
+              </select>
+              <select id="auditActionFilter" class="input-sm">
+                <option value="ALL">全部</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap" id="auditHistoryBox"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 4: 3. 绩效与工具                                             -->
+    <!-- ================================================================ -->
+    <section id="tab-tools" class="tab-panel">
+      <div class="subbar">
+        <div class="subtabs">
+          <button class="subtab active" data-sub="tools-perf">历史绩效</button>
+          <button class="subtab" data-sub="tools-strategy">策略与打分规则</button>
+          <button class="subtab" data-sub="tools-factors">因子体检</button>
+          <button class="subtab" data-sub="tools-ops">数据与任务</button>
+        </div>
+      </div>
+
+      <!-- Subtab 1: Historical Backtest Performance -->
+      <div id="tools-perf" class="subpanel active">
+        <div class="kpi-grid" id="overviewKpis"></div>
+        <div class="grid-2-1">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>历史净值曲线 vs 沪深 300</h3>
+                <div class="card-sub-desc" id="equityHoverReadout">悬停查看每日数值</div>
+              </div>
+              <div class="legend">
+                <span class="leg-item"><i class="dot dot-nav"></i>策略</span>
+                <span class="leg-item"><i class="dot dot-hs"></i>沪深300</span>
+                <span class="leg-item"><i class="dot dot-exp"></i>仓位</span>
+              </div>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="equityCanvas" width="900" height="330"></canvas>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h3>退出分布</h3></div>
+            <div id="exitBreakdownBox"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>分年度收益</h3></div>
+          <div class="table-wrap" id="yearlyTableBox"></div>
+        </div>
+      </div>
+
+      <!-- Subtab 2: Strategy & Scoring Rules (Deep View) -->
+      <div id="tools-strategy" class="subpanel">
+        <div class="card" id="strategyCoreBox">
+          <div class="empty">加载策略与打分规则中...</div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h3>10 大核心打分因子与权重（100 分制）</h3>
+            <span class="muted" style="font-size:12px">点击任意股票评分即可查看该股 4 维得分与实时因子值</span>
+          </div>
+          <div class="table-wrap" id="strategyFactorsBox"></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><h3>过滤门与风控执行规则</h3></div>
+            <div id="strategyRulesBox"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h3>关键实证定案记录</h3></div>
+            <div class="table-wrap" id="strategyDecisionsBox"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Subtab 3: Factor Health Audit (Deep View) -->
+      <div id="tools-factors" class="subpanel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>因子健康度体检</h3>
+              <div class="card-sub-desc" id="factorHealthMeta">加载中...</div>
+            </div>
+            <div class="ops-controls">
+              <input id="fhStartDate" class="input-sm w-date" type="text" value="2016-01-01" />
+              <input id="fhEndDate" class="input-sm w-date" type="text" value="2026-12-15" />
+              <button class="btn btn-primary btn-sm" onclick="triggerFactorHealthJob()">运行体检</button>
+            </div>
+          </div>
+          <div id="factorHealthAlerts"></div>
+          <div class="pill-row" id="factorHealthCounts"></div>
+          <div class="table-wrap" id="factorHealthTableBox"></div>
+        </div>
+      </div>
+
+      <!-- Subtab 4: Data Sync & Jobs -->
+      <div id="tools-ops" class="subpanel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><h3>数据更新</h3></div>
+            <div class="ops-stack">
+              <div class="ops-row ops-row-primary">
+                <div>
+                  <div class="ops-title">盘后一键更新</div>
+                  <div class="ops-desc">同步最新行情并刷新今日选股池</div>
+                </div>
+                <button class="btn btn-primary btn-sm" onclick="runBgJob('daily_refresh', {})">执行</button>
+              </div>
+
+              <div class="ops-row">
+                <div>
+                  <div class="ops-title">仅同步行情</div>
+                  <div class="ops-subopts">
+                    <label class="chk"><input id="opSyncFin" type="checkbox" /> 含财报</label>
+                    <label class="chk"><input id="opSyncMacro" type="checkbox" /> 含宏观</label>
+                  </div>
+                </div>
+                <button class="btn btn-ghost btn-sm" onclick="triggerSyncOnlyJob()">同步</button>
+              </div>
+
+              <div class="ops-row">
+                <div>
+                  <div class="ops-title">刷新指定日期选股</div>
+                </div>
+                <div class="ops-controls">
+                  <input id="opDailyDate" class="input-sm w-date" type="text" placeholder="YYYY-MM-DD" />
+                  <button class="btn btn-ghost btn-sm" onclick="triggerDailyJob()">刷新</button>
+                </div>
+              </div>
+
+              <div class="ops-row">
+                <div>
+                  <div class="ops-title">重算历史绩效</div>
+                </div>
+                <div class="ops-controls">
+                  <input id="opWfStart" class="input-sm w-date" type="text" value="2016-01-04" />
+                  <input id="opWfEnd" class="input-sm w-date" type="text" value="2026-12-15" />
+                  <input id="opWfSlots" class="input-sm w-num" type="number" value="5" min="2" max="5" />
+                  <button class="btn btn-ghost btn-sm" onclick="triggerWalkforwardJob()">运行</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>任务日志</h3>
+              <button class="btn btn-ghost btn-xs" onclick="loadJobs()">刷新</button>
+            </div>
+            <div id="jobsListBox"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================================================================== -->
+  <!-- MODAL 1: UNIFIED ENTRY (BUY / MANUAL READY / SELL)                 -->
+  <!-- ================================================================== -->
+  <div id="tradeModal" class="modal hidden">
+    <div class="modal-backdrop" onclick="closeTradeModal()"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h2 id="tmHeading">手动录入</h2>
+        <button class="btn btn-ghost btn-xs" onclick="closeTradeModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="seg-control seg-3" id="tmActionSeg">
+          <button type="button" class="seg-btn active" data-act="BUY">记买入</button>
+          <button type="button" class="seg-btn" data-act="READY">加待买</button>
+          <button type="button" class="seg-btn" data-act="SELL">记卖出</button>
+        </div>
+
+        <!-- Stock selector with live autocomplete -->
+        <div class="form-field" style="position:relative">
+          <label>股票代码或简称</label>
+          <input id="tmCode" type="text" autocomplete="off" placeholder="输入代码或简称，如 贵州茅台 / 600519" />
+          <div id="tmSearchDropdown" class="search-dropdown hidden"></div>
+        </div>
+
+        <!-- Live Objective Score & Risk Assessment -->
+        <div id="tmScoreCard" class="score-assess-box hidden"></div>
+
+        <!-- BUY / SELL trade fields -->
+        <div id="tmTradeFields">
+          <div class="form-grid">
+            <div class="form-field">
+              <label>成交价（元）</label>
+              <input id="tmPrice" type="number" step="0.01" placeholder="实际成交价" />
+            </div>
+            <div class="form-field">
+              <label>成交日期</label>
+              <input id="tmDate" type="text" placeholder="YYYY-MM-DD" />
+            </div>
+          </div>
+        </div>
+
+        <!-- BUY dynamic shares (lots-first) <-> exact amount fields -->
+        <div id="tmBuyExtra">
+          <div id="tmSizingRef" class="sizing-ref-bar">单笔建议按基准净值 20% 参考，实际请按成交手数（100股整数倍）录入</div>
+          <div class="form-grid" style="margin-top:6px">
+            <div class="form-field">
+              <label>实际股数（股）<span id="tmLotsHint" class="muted" style="font-weight:400;margin-left:4px"></span></label>
+              <div class="stepper-input">
+                <button type="button" class="btn btn-ghost btn-xs" onclick="stepTradeShares(-100)" title="减1手">−1手</button>
+                <input id="tmShares" type="number" step="100" min="100" placeholder="如 200 / 500" />
+                <button type="button" class="btn btn-ghost btn-xs" onclick="stepTradeShares(100)" title="加1手">+1手</button>
+              </div>
+            </div>
+            <div class="form-field">
+              <label>实际金额（元，自动算）</label>
+              <input id="tmBudget" type="number" step="100" placeholder="成交价 × 股数" />
+            </div>
+          </div>
+          <div class="preset-chips" id="tmBudgetPresets" style="margin-top:8px"></div>
+        </div>
+
+        <!-- READY manual note -->
+        <div id="tmReadyExtra" class="hidden">
+          <div class="form-field">
+            <label>备注（可选）</label>
+            <input id="tmNote" type="text" placeholder="如：个人自选跟踪" />
+          </div>
+        </div>
+
+        <!-- SELL reason -->
+        <div id="tmSellExtra" class="hidden">
+          <div class="form-field">
+            <label>卖出原因</label>
+            <select id="tmReason">
+              <option value="MANUAL_SELL">手动卖出</option>
+              <option value="SCORE_FLOOR_EXIT">跌破警戒线</option>
+              <option value="SCORE_ROT">换仓</option>
+              <option value="HARD_STOP_INTRADAY">触及止损</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="trade-preview" id="tmPreviewBox">选择股票并填写价格即可预览</div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeTradeModal()">取消</button>
+          <button type="button" id="tmSubmitBtn" class="btn btn-primary">确认记入</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================== -->
+  <!-- MODAL 2: STOCK K-LINE & OBJECTIVE ASSESSMENT                       -->
+  <!-- ================================================================== -->
+  <div id="stockModal" class="modal hidden">
+    <div class="modal-backdrop" onclick="closeStockModal()"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="smTitle">股票详情</h2>
+          <div id="smSubtitle" class="brand-sub"></div>
+        </div>
+        <div class="modal-head-actions">
+          <span id="smQuickActionSlot"></span>
+          <button class="btn btn-ghost btn-xs" onclick="closeStockModal()">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div id="smAssessBanner" class="score-assess-box hidden"></div>
+        <div id="smScoreBreakdown" class="score-breakdown-panel hidden"></div>
+        <div class="kline-readout" id="klineHoverReadout">悬停 K 线查看当日行情</div>
+        <div class="canvas-wrap">
+          <canvas id="klineCanvas" width="900" height="320"></canvas>
+        </div>
+        <div class="grid-2">
+          <div class="card-sub">
+            <h4>选股池历史记录</h4>
+            <div class="table-wrap" id="smPoolTable"></div>
+          </div>
+          <div class="card-sub">
+            <h4>交割记录</h4>
+            <div class="table-wrap" id="smTradeShadowTable"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================== -->
+  <!-- MODAL 3: BASE CAPITAL SETTINGS                                     -->
+  <!-- ================================================================== -->
+  <div id="profileModal" class="modal hidden">
+    <div class="modal-backdrop" onclick="closeProfileModal()"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h2>资金基准设置</h2>
+        <button class="btn btn-ghost btn-xs" onclick="closeProfileModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field">
+          <label>基准仓位（元）</label>
+          <input id="pfBaseCap" type="number" step="10000" value="100000" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeProfileModal()">取消</button>
+          <button type="button" id="pfSaveBtn" class="btn btn-primary">保存基准</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================== -->
+  <!-- MODAL 4: EDIT EXISTING HOLDING (FIX MISTYPED ENTRIES)              -->
+  <!-- ================================================================== -->
+  <div id="editHoldingModal" class="modal hidden">
+    <div class="modal-backdrop" onclick="closeEditHoldingModal()"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <div>
+          <h2 id="ehHeading">修改持仓</h2>
+          <div id="ehSub" class="brand-sub"></div>
+        </div>
+        <button class="btn btn-ghost btn-xs" onclick="closeEditHoldingModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="form-field">
+            <label>成本价（元/股）</label>
+            <input id="ehPrice" type="number" step="0.01" placeholder="实际买入均价" />
+          </div>
+          <div class="form-field">
+            <label>持股数（股）<span id="ehLotsHint" class="muted" style="font-weight:400;margin-left:4px"></span></label>
+            <div class="stepper-input">
+              <button type="button" class="btn btn-ghost btn-xs" onclick="stepEditHoldingShares(-100)">−1手</button>
+              <input id="ehShares" type="number" step="100" min="1" placeholder="如 200 / 500" />
+              <button type="button" class="btn btn-ghost btn-xs" onclick="stepEditHoldingShares(100)">+1手</button>
+            </div>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label>实际投入金额（元）</label>
+            <input id="ehCost" type="number" step="0.01" placeholder="自动按 股数×成本价" />
+          </div>
+          <div class="form-field">
+            <label>买入日期</label>
+            <input id="ehDate" type="text" placeholder="YYYY-MM-DD" />
+          </div>
+        </div>
+        <div class="form-field">
+          <label>来源标记</label>
+          <select id="ehOrigin">
+            <option value="MANUAL">手动</option>
+            <option value="SYSTEM">系统</option>
+          </select>
+        </div>
+        <div class="trade-preview" id="ehPreviewBox">修改后将实时重算投入与浮盈</div>
+        <div class="modal-footer" style="justify-content:space-between">
+          <button type="button" id="ehDeleteBtn" class="btn btn-ghost btn-sm" style="color:var(--danger-text);border-color:var(--danger-bg)">误录删除</button>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn btn-ghost" onclick="closeEditHoldingModal()">取消</button>
+            <button type="button" id="ehSaveBtn" class="btn btn-primary">保存修改</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

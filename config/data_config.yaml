@@ -1,0 +1,54 @@
+# 数据底座配置 (DataSyncOp - Baostock 高明细全量与每日增量更新)
+storage:
+  data_root: "data_store"
+  # 临时断点续传缓冲放系统本地 /tmp，避免高频碎片写入触发 SynologyDrive 云盘同步风暴
+  staging_root: "/tmp/stock_sd_baostock_staging"
+
+history_range:
+  # 正式分析区间为 2016-01-01 至今；日线与指数额外向前预热半年 (2015-07-01)，
+  # 确保 2016-01-04 首日起 MA60 / ATR60 / 120日前高等滚动指标即完整无空值。
+  warmup_start_date: "2015-07-01"
+  official_start_date: "2016-01-01"
+  financial_start_year: 2015
+  financial_start_quarter: 1
+  calendar_start_date: "2015-01-01"
+  calendar_end_date: "2027-12-31"
+
+baostock:
+  # 重要风控约束：实测 Baostock 0.9.4 对单 IP 高并发 login 有严格频控（并发过高会触发 10001011 IP 封禁）。
+  # 默认采用最稳妥的单会话串行或最多 2 进程 + 请求间隔限速，严禁调高至 >2 并发。
+  daily_k_workers: 1
+  rpc_workers: 2
+  request_interval_sec: 0.20
+  max_retries: 3
+  retry_backoff_sec: 2.0
+  # 是否同步全市场指数（true = 拉取全部活跃沪深/中证指数，不仅限于核心宽基）
+  sync_all_indices: true
+  # 是否同步全市场 ETF 日线截面
+  sync_etf_daily: false
+  # 历史行业与宽基成分股 PIT 快照采样频率: quarterly (每季末交易日 + 最新日)
+  pit_snapshot_freq: "quarterly"
+
+# 核心必保指数清单（质量门禁强制校验这些指数在每个交易日完整非空）
+core_indices:
+  - "sh.000001"  # 上证综合指数
+  - "sz.399001"  # 深证成份指数
+  - "sh.000300"  # 沪深300
+  - "sh.000016"  # 上证50
+  - "sh.000905"  # 中证500
+  - "sh.000852"  # 中证1000
+  - "sz.399006"  # 创业板指
+  - "sz.399102"  # 创业板综
+  - "sh.000688"  # 科创50 (2020年起发布)
+
+universe_rules:
+  min_ipo_days_for_trading: 60
+
+quality_gate:
+  # 2015年7月存在历史极端“千股停牌”（TDX日线不含停牌日行，单日活跃股最低约1300只）；2016年起稳步增长至5300+
+  min_daily_stocks_2015: 1100
+  min_daily_stocks_2016_2018: 2100
+  min_daily_stocks_2019_2021: 3100
+  min_daily_stocks_2022_plus: 4300
+  # 兼顾2016-01-07熔断日(全天仅交易14分钟，两市总成交约799.8亿元)，门禁设为500亿元，仍可100%拦截残缺截断响应
+  min_market_turnover_rmb: 50000000000.0
